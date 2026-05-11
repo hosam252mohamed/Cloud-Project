@@ -23,9 +23,9 @@ class Config:
     # ── OpenNebula Configuration ─────────────────────────────────────
     # Set DEMO_MODE = True to run without a live OpenNebula instance.
     # The portal will simulate VM provisioning and job execution.
-    DEMO_MODE = False
+    DEMO_MODE = False  # Live mode — connects to real OpenNebula at ONE_RPC_URL
 
-    ONE_RPC_URL = os.environ.get("ONE_RPC_URL", "http://192.168.1.19:2633/RPC2")
+    ONE_RPC_URL = os.environ.get("ONE_RPC_URL", "http://192.168.56.101:2633/RPC2")
     ONE_USERNAME = os.environ.get("ONE_USERNAME", "oneadmin")
     ONE_PASSWORD = os.environ.get("ONE_PASSWORD", "changeme123")
 

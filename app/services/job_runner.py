@@ -165,20 +165,24 @@ def _run_real_workload(app, job):
     ssh = paramiko.SSHClient()
     ssh.set_missing_host_key_policy(paramiko.AutoAddPolicy())
     
-    # Wait for SSH port to be open (up to 60s)
+    # Wait for SSH port to be open (up to 120s, 40 attempts × 3s)
     logger.info(f"Job #{job.id}: Waiting for SSH on {job.vm_ip}...")
     ssh_ready = False
-    for _ in range(30):
+    for attempt in range(40):
         try:
-            # Try connecting as root. (Ubuntu images sometimes use 'ubuntu', but 'root' is standard if injected)
-            ssh.connect(job.vm_ip, username='root', password='research123', timeout=5)
+            logger.info(f"Job #{job.id}: SSH attempt {attempt + 1}/40 → {job.vm_ip}")
+            # Try 'root' first; Ubuntu cloud images commonly use 'ubuntu'
+            ssh.connect(job.vm_ip, username='root', password='research123', timeout=5,
+                        banner_timeout=10, auth_timeout=10)
             ssh_ready = True
+            logger.info(f"Job #{job.id}: SSH connected as root on attempt {attempt + 1}.")
             break
-        except Exception:
-            time.sleep(2)
-            
+        except Exception as ssh_err:
+            logger.info(f"Job #{job.id}: SSH not ready yet ({ssh_err}), retrying in 3s...")
+            time.sleep(3)
+
     if not ssh_ready:
-        logger.warning(f"Job #{job.id}: SSH timed out. Falling back to simulation.")
+        logger.warning(f"Job #{job.id}: SSH timed out after 40 attempts. Falling back to simulation.")
         time.sleep(_get_compute_time(job))
         _generate_demo_results(app, job)
         return
@@ -220,11 +224,11 @@ else:
     
 # Run CPU benchmark based on allocated CPUs
 print("\\nRunning compute-intensive tasks...")
-result = 0
-for i in range(5000000 * {job.cpu}):
-    result += 1
+import math
+result = sum(math.sqrt(i) for i in range(500000 * {job.cpu}))
 
 print("──────────────────────────────────────────")
+print(f"Benchmark result:    {{result:.4f}}")
 print(f"Actual Compute Time: {{time.time() - start_time:.2f}}s")
 print("Status: COMPLETED SUCCESSFULLY")
 """
@@ -236,12 +240,14 @@ print("Status: COMPLETED SUCCESSFULLY")
         sftp.put(local_script_path, remote_script)
         sftp.close()
         
-        logger.info(f"Job #{job.id}: Executing remote script...")
-        stdin, stdout, stderr = ssh.exec_command(f"python3 {remote_script}")
+        logger.info(f"Job #{job.id}: Executing remote script (timeout=120s)...")
+        stdin, stdout, stderr = ssh.exec_command(f"python3 {remote_script}", timeout=120)
+        stdout.channel.settimeout(120)
         exit_status = stdout.channel.recv_exit_status()
-        
-        output = stdout.read().decode('utf-8')
-        err = stderr.read().decode('utf-8')
+
+        output = stdout.read().decode('utf-8', errors='replace')
+        err = stderr.read().decode('utf-8', errors='replace')
+        logger.info(f"Job #{job.id}: Script finished with exit code {exit_status}.")
         
         if exit_status != 0:
             output += f"\n\n[ERROR]\n{err}"
